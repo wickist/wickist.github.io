@@ -33,6 +33,7 @@ LOGO = ROOT / "assets" / "images" / "logo.png"   # CYCLE yaprak logosu — her k
 SEAL = ROOT / "assets" / "images" / "seal.png"   # monokrom CYCLE mührü — telif yanında
 EYEBROW = "BIST · KAP KAYNAKLI · BAĞIMSIZ ANALİZ"
 INTEL_EYEBROW = "GMI · KÜRESEL MEDYA · İSTİHBARAT ANALİZİ"
+INTEL_HEADLINE = "Media Intelligence"
 COPYRIGHT = "© 2026 Enis Halıcı · Tüm hakları saklıdır."
 
 
@@ -187,7 +188,7 @@ def main() -> None:
             out.parent.mkdir(parents=True, exist_ok=True)
             draw_cover(
                 out,
-                ticker=ir.get("coverHeadline") or ir.get("category") or "GMI HABER",
+                ticker=ir.get("coverHeadline") or INTEL_HEADLINE,
                 period_label=ir.get("windowLabel") or ir.get("publishedAt") or "",
                 subtitle=ir.get("coverSubtitle") or ir["title"],
                 sections=ir.get("coverSections") or "Çok Kaynaklı Medya • Birincil Kurumlar • Ekonomik Etki",
