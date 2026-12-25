@@ -32,6 +32,7 @@ FDIR = ROOT / "assets" / "fonts"
 LOGO = ROOT / "assets" / "images" / "logo.png"   # CYCLE yaprak logosu — her kapakta zorunlu
 SEAL = ROOT / "assets" / "images" / "seal.png"   # monokrom CYCLE mührü — telif yanında
 EYEBROW = "BIST · KAP KAYNAKLI · BAĞIMSIZ ANALİZ"
+INTEL_EYEBROW = "GMI · KÜRESEL MEDYA · İSTİHBARAT ANALİZİ"
 COPYRIGHT = "© 2026 Enis Halıcı · Tüm hakları saklıdır."
 
 
@@ -91,8 +92,26 @@ def paste_seal(img: Image.Image, x: int, y: int, h: int = 62) -> None:
     img.paste(ImageChops.multiply(patch, norm), (x, y), mask)
 
 
+def _fit_frac(d: ImageDraw.ImageDraw, text: str, max_w: int,
+              start_size: int, min_size: int, wght: int = 700, opsz: int = 144) -> ImageFont.FreeTypeFont:
+    for sz in range(start_size, min_size - 1, -4):
+        f = frac(sz, wght, opsz)
+        if d.textlength(text, font=f) <= max_w:
+            return f
+    return frac(min_size, wght, opsz)
+
+
+def _fit_inter(d: ImageDraw.ImageDraw, text: str, max_w: int,
+               start_size: int, min_size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
+    for sz in range(start_size, min_size - 1, -2):
+        f = inter(sz, bold)
+        if d.textlength(text, font=f) <= max_w:
+            return f
+    return inter(min_size, bold)
+
+
 def draw_cover(path: Path, ticker: str, period_label: str, subtitle: str,
-               sections: str, company: str) -> None:
+               sections: str, company: str, eyebrow: str = EYEBROW) -> None:
     img = Image.new("RGB", (W, H), PAPER)
     d = ImageDraw.Draw(img)
     d.rectangle((0, H - 80, W, H), fill=BAND)   # silik yaprak bandı — şirket/URL kısmı
@@ -100,12 +119,13 @@ def draw_cover(path: Path, ticker: str, period_label: str, subtitle: str,
     x0 = 400
     # künye: amber kare + aralıklı küçük harf
     d.rectangle((x0, 104, x0 + 11, 115), fill=AMBER)
-    spaced(d, (x0 + 26, 99), EYEBROW, inter(20, True), MUTED, 2)
-    # ticker — Fraunces
-    d.text((x0 - 4, 132), ticker, font=frac(100, 700), fill=INK)
+    spaced(d, (x0 + 26, 99), eyebrow, inter(20, True), MUTED, 2)
+    # ana başlık / ticker — Fraunces (uzunsa taşmayacak şekilde sığdır)
+    f_big = _fit_frac(d, ticker, W - x0 - 48, 100, 56, 700, 144)
+    d.text((x0 - 4, 132), ticker, font=f_big, fill=INK)
     # dönem rozeti — amber zemin, çini yazı
     label = period_label.strip()
-    f_per = inter(34, True)
+    f_per = _fit_inter(d, label, W - x0 - 92, 34, 22, bold=True)
     tw = d.textlength(label, font=f_per)
     y = 268
     d.rounded_rectangle((x0, y, x0 + tw + 44, y + 58), radius=12, fill=AMBER)
@@ -113,9 +133,11 @@ def draw_cover(path: Path, ticker: str, period_label: str, subtitle: str,
     # hairline
     d.line((48, 368, W - 48, 368), fill=RULE, width=2)
     # başlık + satır
-    d.text((48, 396), subtitle, font=frac(52, 600, 96), fill=INK)
-    d.text((48, 486), sections, font=inter(29), fill=MUTED)
-    # alt bant: solda şirket; sağda URL eski yerinde, altında küçük telif; en sağda mühür
+    f_sub = _fit_frac(d, subtitle, W - 96, 52, 32, 600, 96)
+    d.text((48, 396), subtitle, font=f_sub, fill=INK)
+    f_sec = _fit_inter(d, sections, W - 96, 29, 20, bold=False)
+    d.text((48, 486), sections, font=f_sec, fill=MUTED)
+    # alt bant: solda şirket/kaynak; sağda URL eski yerinde, altında küçük telif; en sağda mühür
     d.text((48, H - 54), company, font=inter(23), fill=SOFT)
     url = "wickist.github.io"
     f_url = inter(23, True)
@@ -150,6 +172,29 @@ def main() -> None:
             company=r["company"],
         )
         made += 1
+    intel_path = ROOT / "data" / "intelligence.json"
+    intel_made = 0
+    if intel_path.is_file():
+        intel_reg = json.loads(intel_path.read_text(encoding="utf-8"))
+        for ir in intel_reg.get("reports", []):
+            key = f"intel:{ir.get('slug')}"
+            if only and key not in only:
+                continue
+            og_rel = ir.get("ogImage") or f"{ir['path'].rstrip('/')}/og-cover.png"
+            if og_rel == "/assets/images/site-og.png":
+                continue
+            out = ROOT / og_rel.lstrip("/")
+            out.parent.mkdir(parents=True, exist_ok=True)
+            draw_cover(
+                out,
+                ticker=ir.get("coverHeadline") or ir.get("category") or "GMI HABER",
+                period_label=ir.get("windowLabel") or ir.get("publishedAt") or "",
+                subtitle=ir.get("coverSubtitle") or ir["title"],
+                sections=ir.get("coverSections") or "Çok Kaynaklı Medya • Birincil Kurumlar • Ekonomik Etki",
+                company=ir.get("coverFooter") or "Global Media Intelligence · Haber & İstihbarat Raporu",
+                eyebrow=ir.get("coverEyebrow") or INTEL_EYEBROW,
+            )
+            intel_made += 1
     fallback = ROOT / "assets" / "images" / "site-og.png"
     fallback.parent.mkdir(parents=True, exist_ok=True)
     draw_cover(
@@ -160,7 +205,7 @@ def main() -> None:
         sections="Bilanço • Nakit Akışı • Özkaynak • Oran Analizi",
         company="KAP kaynaklı şirket analiz arşivi",
     )
-    print(f"OK: {made} rapor kapağı + site fallback üretildi")
+    print(f"OK: {made} finansal + {intel_made} istihbarat kapağı + site fallback üretildi")
 
 
 if __name__ == "__main__":
