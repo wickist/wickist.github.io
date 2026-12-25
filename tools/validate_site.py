@@ -107,6 +107,34 @@ def main() -> None:
         elif cover.suffix == ".svg":
             err("og:image SVG olamaz")
 
+    intel_path = ROOT / "data" / "intelligence.json"
+    intel_reports: list[dict] = []
+    if intel_path.is_file():
+        try:
+            intel_reg = json.loads(intel_path.read_text(encoding="utf-8"))
+            intel_reports = intel_reg.get("reports") or []
+        except Exception as exc:  # noqa: BLE001
+            err(f"intelligence.json geçersiz JSON: {exc}")
+        seen_intel = set()
+        for ir in intel_reports:
+            ikey = (ir.get("date") or ir.get("publishedAt"), ir.get("slug"))
+            if ikey in seen_intel:
+                err(f"duplicate intelligence date+slug: {ikey}")
+            seen_intel.add(ikey)
+            irep = ROOT / ir["path"].strip("/") / "index.html"
+            if not irep.is_file():
+                err(f"istihbarat raporu dosyası yok: {irep}")
+                continue
+            parse_ok(irep)
+            check_meta(irep, report=True)
+            icover = ROOT / ir["ogImage"].lstrip("/")
+            if not icover.is_file():
+                err(f"istihbarat og-cover yok: {icover}")
+        intel_idx = ROOT / "intelligence" / "index.html"
+        if intel_idx.is_file():
+            parse_ok(intel_idx)
+            check_meta(intel_idx, report=False, social=True)
+
     for page in ("index.html", "404.html"):
         p = ROOT / page
         if not p.is_file():

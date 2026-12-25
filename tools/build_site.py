@@ -21,6 +21,26 @@ def load() -> dict:
     return json.loads((ROOT / "data" / "reports.json").read_text(encoding="utf-8"))
 
 
+def load_intelligence() -> dict:
+    path = ROOT / "data" / "intelligence.json"
+    if not path.is_file():
+        return {
+            "schemaVersion": 1,
+            "sectionTitle": "Küresel Medya ve İstihbarat Raporları",
+            "sectionSubtitle": "GMI · Çok Kaynaklı Olay, Siber Güvenlik, Jeopolitik ve Ekonomik Etki Araştırmaları",
+            "reports": [],
+        }
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def sort_intelligence(reports: list[dict]) -> list[dict]:
+    return sorted(
+        reports,
+        key=lambda r: (r.get("updatedAt") or r.get("publishedAt") or "", r.get("slug") or ""),
+        reverse=True,
+    )
+
+
 def sort_reports(reports: list[dict]) -> list[dict]:
     return sorted(
         reports,
@@ -58,12 +78,29 @@ def head(title: str, description: str, path: str, og_image: str | None = None) -
 """
 
 
-def header_block() -> str:
+def header_block(active: str = "financial") -> str:
+    fin_style = "font-weight:700;color:var(--gold)" if active == "financial" else "color:var(--muted)"
+    int_style = "font-weight:700;color:var(--gold)" if active == "intelligence" else "color:var(--muted)"
     return f"""<header class="site"><div class="wrap">
 <h1><a href="/" style="color:inherit">{SITE_NAME}</a></h1>
-<span class="sub">BIST şirketleri · bilanço ve finansal tablo analizleri · KAP kaynaklı</span>
+<span class="sub">BIST şirketleri · bilanço analizleri · küresel medya &amp; istihbarat raporları</span>
+<nav aria-label="Bölümler" style="margin-left:auto;display:flex;gap:14px;font-size:13.5px">
+<a href="/" style="{fin_style}">Finansal Analiz</a>
+<a href="/intelligence/" style="{int_style}">Küresel İstihbarat</a>
+</nav>
 </div></header>
 """
+
+
+def intel_card(r: dict) -> str:
+    badge = f"{r.get('category') or 'İstihbarat'} · {r.get('windowLabel') or r.get('publishedAt') or ''}"
+    return f"""<div class="card">
+<span class="period">{escape(badge)}</span>
+<span class="title">{escape(r['title'])}</span>
+<span class="desc">{escape(r['description'])}</span>
+<span class="meta">Yayın: {escape(r.get('publishedAt') or '')} · Güncelleme: {escape(r.get('updatedAt') or r.get('publishedAt') or '')}</span>
+<a class="open" href="{escape(r['path'])}">Raporu Aç</a>
+</div>"""
 
 
 def footer() -> str:
@@ -86,8 +123,9 @@ def card(r: dict, show_ticker: bool = True) -> str:
 </div>"""
 
 
-def build_index(data: dict) -> None:
+def build_index(data: dict, intel: dict) -> None:
     reports = sort_reports(data["reports"])
+    intel_reports = sort_intelligence(intel.get("reports") or [])
     tickers = {}
     for r in reports:
         tickers.setdefault(r["ticker"], []).append(r)
@@ -140,16 +178,28 @@ def build_index(data: dict) -> None:
 
     latest = reports[:6]
     latest_html = "\n".join(card(r) for r in latest)
+    intel_section = ""
+    if intel_reports:
+        intel_cards = "\n".join(intel_card(r) for r in intel_reports[:6])
+        sec_title = escape(intel.get("sectionTitle") or "Küresel Medya ve İstihbarat Raporları")
+        sec_sub = escape(intel.get("sectionSubtitle") or "GMI · Çok kaynaklı haber ve etki analizleri")
+        intel_section = f"""<section class="intel-section" style="margin-top:30px">
+<h2 class="company">{sec_title}<small>{sec_sub} · <a href="/intelligence/">Tüm Arşiv ({len(intel_reports)})</a></small></h2>
+<div class="cards">
+{intel_cards}
+</div>
+</section>"""
     doc = head(
-        f"{SITE_NAME} — BIST Bilanço ve Finansal Analiz Raporları",
-        "BIST şirketlerinin bilanço, gelir tablosu, nakit akışı ve oran analizleri. "
-        "KAP kaynaklı, dönem dönem arşiv.",
+        f"{SITE_NAME} — BIST Bilanço ve Küresel İstihbarat Raporları",
+        "BIST şirketlerinin bilanço, gelir tablosu, nakit akışı analizleri ve Global Media Intelligence "
+        "küresel haber/etki araştırma raporları.",
         "/",
     )
-    doc += header_block() + f"""<main><div class="wrap">
+    doc += header_block("financial") + f"""<main><div class="wrap">
 <div class="counters">
 <div class="counter"><div class="v">{len(tickers)}</div><div class="k">Şirket</div></div>
-<div class="counter"><div class="v">{len(reports)}</div><div class="k">Rapor</div></div>
+<div class="counter"><div class="v">{len(reports)}</div><div class="k">Finansal Rapor</div></div>
+<div class="counter"><div class="v">{len(intel_reports)}</div><div class="k">İstihbarat Raporu</div></div>
 <div class="counter"><div class="v">{latest[0]['periodLabel'] if latest else '—'}</div><div class="k">En yeni dönem</div></div>
 </div>
 <div class="controls">
@@ -158,7 +208,8 @@ def build_index(data: dict) -> None:
 {''.join(filters)}
 </div>
 </div>
-<h2 class="company">En Yeni Raporlar</h2>
+{intel_section}
+<h2 class="company">En Yeni Finansal Raporlar</h2>
 <div class="cards">
 {latest_html}
 </div>
@@ -169,6 +220,31 @@ def build_index(data: dict) -> None:
 </body></html>
 """
     (ROOT / "index.html").write_text(doc, encoding="utf-8")
+
+
+def build_intelligence_archive(intel: dict) -> None:
+    intel_reports = sort_intelligence(intel.get("reports") or [])
+    sec_title = intel.get("sectionTitle") or "Küresel Medya ve İstihbarat Raporları"
+    sec_sub = intel.get("sectionSubtitle") or "GMI · Çok kaynaklı haber ve etki analizleri"
+    cards_html = "\n".join(intel_card(r) for r in intel_reports) if intel_reports else (
+        '<p class="empty">Henüz yayınlanmış istihbarat raporu bulunmuyor.</p>'
+    )
+    doc = head(
+        f"{sec_title} — {SITE_NAME}",
+        sec_sub,
+        "/intelligence/",
+    )
+    doc += header_block("intelligence") + f"""<main><div class="wrap">
+<div class="breadcrumb"><a href="/">Ana Sayfa</a> / Küresel İstihbarat</div>
+<h2 class="company">{escape(sec_title)}<small>{escape(sec_sub)} · {len(intel_reports)} rapor</small></h2>
+<div class="cards">
+{cards_html}
+</div>
+</div></main>
+""" + footer() + "</body></html>\n"
+    out = ROOT / "intelligence"
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "index.html").write_text(doc, encoding="utf-8")
 
 
 def build_company(ticker: str, rs: list[dict]) -> None:
@@ -202,13 +278,21 @@ def build_companies(data: dict) -> None:
         build_company(ticker, rs)
 
 
-def build_sitemap(data: dict) -> None:
-    urls = [(BASE + "/", max((r["updatedAt"] for r in data["reports"]), default=None))]
+def build_sitemap(data: dict, intel: dict) -> None:
+    intel_reports = sort_intelligence(intel.get("reports") or [])
+    all_dates = [r["updatedAt"] for r in data["reports"]] + [
+        r.get("updatedAt") or r.get("publishedAt") for r in intel_reports if r.get("updatedAt") or r.get("publishedAt")
+    ]
+    urls = [(BASE + "/", max(all_dates, default=None))]
     tickers = sorted({r["ticker"] for r in data["reports"]})
     for t in tickers:
         urls.append((f"{BASE}/reports/{t}/", None))
     for r in sort_reports(data["reports"]):
         urls.append((BASE + r["path"], r["updatedAt"]))
+    if (ROOT / "intelligence" / "index.html").is_file() or intel_reports:
+        urls.append((f"{BASE}/intelligence/", max((r.get("updatedAt") or r.get("publishedAt") for r in intel_reports), default=None)))
+    for r in intel_reports:
+        urls.append((BASE + r["path"], r.get("updatedAt") or r.get("publishedAt")))
     items = []
     for loc, lastmod in urls:
         mod = f"<lastmod>{lastmod}</lastmod>" if lastmod else ""
@@ -224,10 +308,12 @@ def build_sitemap(data: dict) -> None:
 
 def main() -> None:
     data = load()
-    build_index(data)
+    intel = load_intelligence()
+    build_index(data, intel)
     build_companies(data)
-    build_sitemap(data)
-    print(f"OK: {len(data['reports'])} rapor, index + şirket sayfaları + sitemap üretildi")
+    build_intelligence_archive(intel)
+    build_sitemap(data, intel)
+    print(f"OK: {len(data['reports'])} finansal + {len(intel.get('reports') or [])} istihbarat raporu, index + arşiv + sitemap üretildi")
 
 
 if __name__ == "__main__":
